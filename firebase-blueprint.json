@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Private user habit goals, financial budget preferences, and seed status.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "waterGoal": { "type": "number", "description": "Daily glasses target (1..30)." },
+        "sleepGoalHours": { "type": "number", "description": "Daily sleep target in hours (3..14)." },
+        "monthlyBudget": { "type": "number", "description": "Monthly spending budget (0..1000000)." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "INR"] },
+        "seedLoaded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "waterGoal", "sleepGoalHours", "monthlyBudget", "currency", "seedLoaded", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Daily task item with optional description, status, recurrence, due date, category, and priority.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "completed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "done", "incomplete", "skipped"] },
+        "recurrence": { "type": "string", "enum": ["none", "daily", "weekdays", "weekly"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "description", "dateKey", "completed", "priority", "category", "createdAt", "updatedAt"]
+    },
+    "TaskHistory": {
+      "title": "TaskHistory",
+      "description": "Audit log record for daily task status transitions with date and timestamp.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "previousStatus": { "type": "string", "enum": ["pending", "done", "incomplete", "skipped", "none"] },
+        "newStatus": { "type": "string", "enum": ["pending", "done", "incomplete", "skipped"] },
+        "changedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "taskId", "taskTitle", "dateKey", "previousStatus", "newStatus", "changedAt", "createdAt"]
+    },
+    "WaterLog": {
+      "title": "WaterLog",
+      "description": "Daily water intake record keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "glasses": { "type": "number", "description": "Number of glasses consumed (0..40)." },
+        "goal": { "type": "number", "description": "Daily glasses target (1..30)." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dateKey", "glasses", "goal", "updatedAt"]
+    },
+    "SleepLog": {
+      "title": "SleepLog",
+      "description": "Nightly sleep duration, bedtime, wake-up time, and quality keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "bedtime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "wakeTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "durationHours": { "type": "number", "description": "Hours slept (0.5..18)." },
+        "quality": { "type": "number", "description": "Quality rating (1..5)." },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dateKey", "bedtime", "wakeTime", "durationHours", "quality", "notes", "createdAt", "updatedAt"]
+    },
+    "Workout": {
+      "title": "Workout",
+      "description": "Workout session entry with category, muscle group, sets/reps/weight, distance/speed, duration, calories, notes, and completion state.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "workoutType": {
+          "type": "string",
+          "enum": [
+            "Gym Training",
+            "Home Workout",
+            "Calisthenics",
+            "Cardio & Running",
+            "Yoga",
+            "Stretching & Mobility",
+            "Sports Activities",
+            "Cycling",
+            "Swimming",
+            "Dance & Aerobics",
+            "HIIT Training",
+            "Functional Training",
+            "Strength",
+            "Cardio",
+            "Mobility",
+            "HIIT",
+            "Walk",
+            "Sports"
+          ]
+        },
+        "exerciseName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "durationMinutes": { "type": "number", "description": "Minutes (1..480)." },
+        "caloriesBurned": { "type": "number", "description": "Calories (0..5000)." },
+        "completed": { "type": "boolean" },
+        "muscleGroup": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "trackingType": { "type": "string", "enum": ["sets_reps_weight", "distance_duration", "duration", "sports"] },
+        "sets": {
+          "type": "array",
+          "description": "Individual set records (up to 25 sets), each containing reps and weightKg."
+        },
+        "setsCount": { "type": "number", "description": "Total sets (0..25)." },
+        "reps": { "type": "number", "description": "Max reps per set (0..500)." },
+        "weightKg": { "type": "number", "description": "Peak weight in kg (0..1000)." },
+        "distanceKm": { "type": "number", "description": "Distance in km (0..500)." },
+        "speedKmh": { "type": "number", "description": "Average speed in km/h (0..120)." },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dateKey", "workoutType", "exerciseName", "durationMinutes", "caloriesBurned", "completed", "createdAt", "updatedAt"]
+    },
+    "CustomActivity": {
+      "title": "CustomActivity",
+      "description": "User-defined custom exercise or activity template.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Gym Training",
+            "Home Workout",
+            "Calisthenics",
+            "Cardio & Running",
+            "Yoga",
+            "Stretching & Mobility",
+            "Sports Activities",
+            "Cycling",
+            "Swimming",
+            "Dance & Aerobics",
+            "HIIT Training",
+            "Functional Training"
+          ]
+        },
+        "trackingType": { "type": "string", "enum": ["sets_reps_weight", "distance_duration", "duration", "sports"] },
+        "muscleGroup": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "trackingType", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Personal finance ledger record for expenses, income, or savings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "type": { "type": "string", "enum": ["income", "expense", "saving"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number", "description": "Positive currency amount (0.01..1000000)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dateKey", "type", "category", "title", "amount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Private user settings document stored at docId='settings'."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "User's private daily tasks."
+    },
+    "/users/{userId}/taskHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/TaskHistory" },
+      "description": "User's daily task status change history entries."
+    },
+    "/users/{userId}/waterLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/WaterLog" },
+      "description": "User's daily water intake logs keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/sleepLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/SleepLog" },
+      "description": "User's nightly sleep logs keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/Workout" },
+      "description": "User's workout session logs."
+    },
+    "/users/{userId}/customActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/CustomActivity" },
+      "description": "User's custom exercise and activity templates."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User's income, expense, and savings ledger entries."
+    }
+  }
+}
