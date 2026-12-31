@@ -13,7 +13,7 @@ import { AppView } from './types/habit';
 
 function DashboardShell() {
   const [activeView, setActiveView] = useState<AppView>('overview');
-  const { syncError, dismissError, user, clearLocalData } = useHabitStore();
+  const { syncError, dismissError, clearLocalData } = useHabitStore();
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -96,17 +96,15 @@ function DashboardShell() {
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-[#A99A8D]">
           <span>Habit Tracker · Personal Life Management</span>
           <div className="flex items-center gap-4">
-            {!user && (
-              <button
-                type="button"
-                onClick={clearLocalData}
-                className="inline-flex items-center gap-1.5 hover:text-[#F5EDE5] transition-colors"
-              >
-                <RotateCcw className="w-3 h-3" />
-                Clear local data
-              </button>
-            )}
-            <span>{user ? 'Synced to Cloud Firestore' : 'Stored locally in browser'}</span>
+            <button
+              type="button"
+              onClick={clearLocalData}
+              className="inline-flex items-center gap-1.5 hover:text-[#F5EDE5] transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Clear local data
+            </button>
+            <span>Saved locally in this browser</span>
           </div>
         </div>
       </footer>

@@ -1,6 +1,4 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { auth, googleProvider, testFirestoreConnection } from '../lib/firebase';
 import {
   CustomActivity,
   DEFAULT_SETTINGS,
@@ -19,28 +17,6 @@ import {
 } from '../types/habit';
 import { toDateKey } from '../utils/dateUtils';
 import { getNextRecurrenceDate, normalizeTaskStatus } from '../utils/taskUtils';
-import {
-  createCustomActivityRemote,
-  createTaskHistoryRemote,
-  createTaskRemote,
-  createTransactionRemote,
-  createWorkoutRemote,
-  deleteCustomActivityRemote,
-  deleteTaskHistoryRemote,
-  deleteTaskRemote,
-  deleteTransactionRemote,
-  deleteWorkoutRemote,
-  setSleepLogRemote,
-  setTaskStatusRemote,
-  setWaterLogRemote,
-  subscribeUserData,
-  toggleTaskRemote,
-  toggleWorkoutRemote,
-  updateCustomActivityRemote,
-  updateTaskRemote,
-  updateWorkoutRemote,
-  upsertSettingsRemote,
-} from '../services/habitService';
 
 const LOCAL_STORAGE_KEY = 'habit_tracker_luxury_v1';
 
@@ -94,17 +70,11 @@ function saveLocalStore(data: HabitStoreData) {
 }
 
 interface HabitContextValue {
-  user: User | null;
-  authReady: boolean;
   syncError: string | null;
-  isSyncing: boolean;
-  hasRemoteSettings: boolean;
   data: HabitStoreData;
   todayKey: string;
   selectedDateKey: string;
   setSelectedDateKey: (dateKey: string) => void;
-  signInWithGoogle: () => Promise<void>;
-  signOutUser: () => Promise<void>;
   dismissError: () => void;
   updateSettings: (partial: Partial<UserSettings>) => Promise<void>;
   addTask: (input: {
@@ -148,146 +118,19 @@ const HabitContext = createContext<HabitContextValue | null>(null);
 export function HabitProvider({ children }: { children: React.ReactNode }) {
   const todayKey = useMemo(() => toDateKey(new Date()), []);
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-
-  // Preview state when signed out
-  const [localData, setLocalData] = useState<HabitStoreData>(() => loadLocalStore());
-
-  // Remote Firestore state when signed in
-  const [remoteSettings, setRemoteSettings] = useState<UserSettings | null>(null);
-  const [remoteTasks, setRemoteTasks] = useState<TaskItem[]>([]);
-  const [remoteTaskHistory, setRemoteTaskHistory] = useState<TaskHistoryEntry[]>([]);
-  const [remoteWater, setRemoteWater] = useState<Record<string, WaterLog>>({});
-  const [remoteSleep, setRemoteSleep] = useState<Record<string, SleepLog>>({});
-  const [remoteWorkouts, setRemoteWorkouts] = useState<WorkoutItem[]>([]);
-  const [remoteCustomActivities, setRemoteCustomActivities] = useState<CustomActivity[]>([]);
-  const [remoteTx, setRemoteTx] = useState<FinanceTransaction[]>([]);
+  const [data, setData] = useState<HabitStoreData>(() => loadLocalStore());
 
   useEffect(() => {
-    void testFirestoreConnection();
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      setSyncError(null);
-    });
-    return unsub;
+    saveLocalStore(data);
+  }, [data]);
+
+  const updateSettings = useCallback(async (partial: Partial<UserSettings>) => {
+    setData((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...partial },
+    }));
   }, []);
-
-  useEffect(() => {
-    if (!authReady || !user) return;
-    setIsSyncing(true);
-    let settled = false;
-    const markSettled = () => {
-      if (!settled) {
-        settled = true;
-        setIsSyncing(false);
-      }
-    };
-    const timer = window.setTimeout(markSettled, 2000);
-    const unsub = subscribeUserData(user.uid, {
-      onSettings: (s) => {
-        setRemoteSettings(s);
-        markSettled();
-      },
-      onTasks: setRemoteTasks,
-      onTaskHistory: setRemoteTaskHistory,
-      onWaterLogs: setRemoteWater,
-      onSleepLogs: setRemoteSleep,
-      onWorkouts: setRemoteWorkouts,
-      onCustomActivities: setRemoteCustomActivities,
-      onTransactions: setRemoteTx,
-      onError: (err) => {
-        markSettled();
-        try {
-          const parsed = JSON.parse(err.message);
-          setSyncError(parsed.error || 'Unable to sync with Cloud Firestore.');
-        } catch {
-          setSyncError(err.message);
-        }
-      },
-    });
-    return () => {
-      window.clearTimeout(timer);
-      unsub();
-    };
-  }, [authReady, user]);
-
-  useEffect(() => {
-    if (!user) {
-      saveLocalStore(localData);
-    }
-  }, [localData, user]);
-
-  const data: HabitStoreData = useMemo(() => {
-    if (!user) return localData;
-    return {
-      settings: remoteSettings ?? {
-        ...DEFAULT_SETTINGS,
-        displayName: user.displayName || '',
-      },
-      tasks: remoteTasks,
-      taskHistory: remoteTaskHistory,
-      waterLogs: remoteWater,
-      sleepLogs: remoteSleep,
-      workouts: remoteWorkouts,
-      customActivities: remoteCustomActivities,
-      transactions: remoteTx,
-    };
-  }, [user, localData, remoteSettings, remoteTasks, remoteTaskHistory, remoteWater, remoteSleep, remoteWorkouts, remoteCustomActivities, remoteTx]);
-
-  const handleActionError = useCallback((err: unknown) => {
-    const raw = err instanceof Error ? err.message : String(err);
-    try {
-      const parsed = JSON.parse(raw);
-      setSyncError(parsed.error || raw);
-    } catch {
-      setSyncError(raw);
-    }
-  }, []);
-
-  const signInWithGoogle = useCallback(async () => {
-    setSyncError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (!message.includes('popup-closed-by-user')) {
-        setSyncError('Sign-in could not be completed. Please try again.');
-      }
-    }
-  }, []);
-
-  const signOutUser = useCallback(async () => {
-    setSyncError(null);
-    setRemoteSettings(null);
-    setRemoteTasks([]);
-    setRemoteTaskHistory([]);
-    setRemoteWater({});
-    setRemoteSleep({});
-    setRemoteWorkouts([]);
-    setRemoteCustomActivities([]);
-    setRemoteTx([]);
-    await signOut(auth);
-  }, []);
-
-  const updateSettings = useCallback(
-    async (partial: Partial<UserSettings>) => {
-      const next: UserSettings = { ...data.settings, ...partial };
-      if (!user) {
-        setLocalData((prev) => ({ ...prev, settings: next }));
-        return;
-      }
-      try {
-        await upsertSettingsRemote(user.uid, next, remoteSettings !== null);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, data.settings, remoteSettings, handleActionError]
-  );
 
   const addTask = useCallback(
     async (input: {
@@ -301,7 +144,8 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
     }) => {
       const status: TaskStatus = input.status ?? 'pending';
       const nowIso = new Date().toISOString();
-      const payload: Omit<TaskItem, 'id'> = {
+      const newTask: TaskItem = {
+        id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         title: input.title,
         description: input.description,
         dateKey: input.dateKey,
@@ -312,50 +156,30 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
         recurrence: input.recurrence ?? 'none',
         updatedAt: nowIso,
       };
-      if (!user) {
-        const newTask: TaskItem = {
-          id: `local-task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          ...payload,
-        };
-        const historyEntry: TaskHistoryEntry = {
-          id: `local-th-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          taskId: newTask.id,
-          taskTitle: newTask.title,
-          dateKey: newTask.dateKey,
-          previousStatus: null,
-          newStatus: status,
-          changedAt: nowIso,
-        };
-        setLocalData((prev) => ({
-          ...prev,
-          tasks: [newTask, ...prev.tasks],
-          taskHistory: [historyEntry, ...(prev.taskHistory || [])].slice(0, 200),
-        }));
-        return;
-      }
-      try {
-        const taskId = await createTaskRemote(user.uid, payload);
-        await createTaskHistoryRemote(user.uid, {
-          taskId,
-          taskTitle: payload.title,
-          dateKey: payload.dateKey,
-          previousStatus: null,
-          newStatus: status,
-          changedAt: nowIso,
-        });
-      } catch (err) {
-        handleActionError(err);
-      }
+      const historyEntry: TaskHistoryEntry = {
+        id: `th-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        taskId: newTask.id,
+        taskTitle: newTask.title,
+        dateKey: newTask.dateKey,
+        previousStatus: null,
+        newStatus: status,
+        changedAt: nowIso,
+      };
+      setData((prev) => ({
+        ...prev,
+        tasks: [newTask, ...prev.tasks],
+        taskHistory: [historyEntry, ...(prev.taskHistory || [])].slice(0, 200),
+      }));
     },
-    [user, handleActionError]
+    []
   );
 
-  const updateTask = useCallback(
-    async (task: TaskItem) => {
-      const prevTask = data.tasks.find((t) => t.id === task.id);
+  const updateTask = useCallback(async (task: TaskItem) => {
+    const nowIso = new Date().toISOString();
+    setData((prev) => {
+      const prevTask = prev.tasks.find((t) => t.id === task.id);
       const prevStatus = prevTask ? normalizeTaskStatus(prevTask) : null;
       const nextStatus = normalizeTaskStatus(task);
-      const nowIso = new Date().toISOString();
       const updated: TaskItem = {
         ...task,
         status: nextStatus,
@@ -363,58 +187,37 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
         recurrence: task.recurrence ?? 'none',
         updatedAt: nowIso,
       };
-      if (!user) {
-        setLocalData((prev) => {
-          const nextHistory =
-            prevStatus !== null && prevStatus !== nextStatus
-              ? [
-                  {
-                    id: `local-th-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                    taskId: updated.id,
-                    taskTitle: updated.title,
-                    dateKey: updated.dateKey,
-                    previousStatus: prevStatus,
-                    newStatus: nextStatus,
-                    changedAt: nowIso,
-                  },
-                  ...(prev.taskHistory || []),
-                ].slice(0, 200)
-              : prev.taskHistory || [];
-          return {
-            ...prev,
-            tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)),
-            taskHistory: nextHistory,
-          };
-        });
-        return;
-      }
-      try {
-        await updateTaskRemote(user.uid, updated);
-        if (prevStatus !== null && prevStatus !== nextStatus) {
-          await createTaskHistoryRemote(user.uid, {
-            taskId: updated.id,
-            taskTitle: updated.title,
-            dateKey: updated.dateKey,
-            previousStatus: prevStatus,
-            newStatus: nextStatus,
-            changedAt: nowIso,
-          });
-        }
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, data.tasks, handleActionError]
-  );
+      const nextHistory =
+        prevStatus !== null && prevStatus !== nextStatus
+          ? [
+              {
+                id: `th-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                taskId: updated.id,
+                taskTitle: updated.title,
+                dateKey: updated.dateKey,
+                previousStatus: prevStatus,
+                newStatus: nextStatus,
+                changedAt: nowIso,
+              },
+              ...(prev.taskHistory || []),
+            ].slice(0, 200)
+          : prev.taskHistory || [];
+      return {
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)),
+        taskHistory: nextHistory,
+      };
+    });
+  }, []);
 
-  const setTaskStatus = useCallback(
-    async (taskId: string, nextStatus: TaskStatus) => {
-      const target = data.tasks.find((t) => t.id === taskId);
-      if (!target) return;
+  const setTaskStatus = useCallback(async (taskId: string, nextStatus: TaskStatus) => {
+    const nowIso = new Date().toISOString();
+    setData((prev) => {
+      const target = prev.tasks.find((t) => t.id === taskId);
+      if (!target) return prev;
       const previousStatus = normalizeTaskStatus(target);
-      if (previousStatus === nextStatus) return;
+      if (previousStatus === nextStatus) return prev;
 
-      const nowIso = new Date().toISOString();
       const nextRecurrence = target.recurrence ?? 'none';
       const nextDateKey =
         nextStatus === 'done' && nextRecurrence !== 'none'
@@ -422,75 +225,45 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
           : null;
       const shouldSpawnRecurring =
         nextDateKey !== null &&
-        !data.tasks.some((t) => t.dateKey === nextDateKey && t.title === target.title);
+        !prev.tasks.some((t) => t.dateKey === nextDateKey && t.title === target.title);
 
-      if (!user) {
-        const historyEntry: TaskHistoryEntry = {
-          id: `local-th-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          taskId: target.id,
-          taskTitle: target.title,
-          dateKey: target.dateKey,
-          previousStatus,
-          newStatus: nextStatus,
-          changedAt: nowIso,
-        };
-        setLocalData((prev) => {
-          const nextTasks = prev.tasks.map((t) =>
-            t.id === taskId
-              ? { ...t, status: nextStatus, completed: nextStatus === 'done', updatedAt: nowIso }
-              : t
-          );
-          if (shouldSpawnRecurring && nextDateKey) {
-            nextTasks.unshift({
-              id: `local-task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              title: target.title,
-              description: target.description,
-              dateKey: nextDateKey,
-              priority: target.priority,
-              category: target.category,
-              status: 'pending',
-              completed: false,
-              recurrence: nextRecurrence,
-              updatedAt: nowIso,
-            });
-          }
-          return {
-            ...prev,
-            tasks: nextTasks,
-            taskHistory: [historyEntry, ...(prev.taskHistory || [])].slice(0, 200),
-          };
+      const historyEntry: TaskHistoryEntry = {
+        id: `th-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        taskId: target.id,
+        taskTitle: target.title,
+        dateKey: target.dateKey,
+        previousStatus,
+        newStatus: nextStatus,
+        changedAt: nowIso,
+      };
+
+      const nextTasks = prev.tasks.map((t) =>
+        t.id === taskId
+          ? { ...t, status: nextStatus, completed: nextStatus === 'done', updatedAt: nowIso }
+          : t
+      );
+      if (shouldSpawnRecurring && nextDateKey) {
+        nextTasks.unshift({
+          id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          title: target.title,
+          description: target.description,
+          dateKey: nextDateKey,
+          priority: target.priority,
+          category: target.category,
+          status: 'pending',
+          completed: false,
+          recurrence: nextRecurrence,
+          updatedAt: nowIso,
         });
-        return;
       }
 
-      try {
-        await setTaskStatusRemote(user.uid, taskId, nextStatus);
-        await createTaskHistoryRemote(user.uid, {
-          taskId: target.id,
-          taskTitle: target.title,
-          dateKey: target.dateKey,
-          previousStatus,
-          newStatus: nextStatus,
-          changedAt: nowIso,
-        });
-        if (shouldSpawnRecurring && nextDateKey) {
-          await createTaskRemote(user.uid, {
-            title: target.title,
-            description: target.description,
-            dateKey: nextDateKey,
-            priority: target.priority,
-            category: target.category,
-            status: 'pending',
-            completed: false,
-            recurrence: nextRecurrence,
-          });
-        }
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, data.tasks, handleActionError]
-  );
+      return {
+        ...prev,
+        tasks: nextTasks,
+        taskHistory: [historyEntry, ...(prev.taskHistory || [])].slice(0, 200),
+      };
+    });
+  }, []);
 
   const toggleTask = useCallback(
     async (taskId: string) => {
@@ -501,7 +274,6 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
     },
     [data.tasks, setTaskStatus]
   );
-  void toggleTaskRemote;
 
   const duplicateTask = useCallback(
     async (taskId: string) => {
@@ -509,10 +281,9 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
       if (!target) return;
       const suffix = ' (Copy)';
       const maxBase = 120 - suffix.length;
-      const title =
-        target.title.endsWith(suffix)
-          ? target.title.slice(0, 120)
-          : `${target.title.slice(0, maxBase)}${suffix}`;
+      const title = target.title.endsWith(suffix)
+        ? target.title.slice(0, 120)
+        : `${target.title.slice(0, maxBase)}${suffix}`;
       await addTask({
         title,
         description: target.description,
@@ -526,241 +297,116 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
     [data.tasks, addTask]
   );
 
-  const deleteTask = useCallback(
-    async (taskId: string) => {
-      if (!user) {
-        setLocalData((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) }));
-        return;
-      }
-      try {
-        await deleteTaskRemote(user.uid, taskId);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const deleteTask = useCallback(async (taskId: string) => {
+    setData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== taskId),
+    }));
+  }, []);
 
-  const deleteTaskHistoryEntry = useCallback(
-    async (entryId: string) => {
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          taskHistory: (prev.taskHistory || []).filter((h) => h.id !== entryId),
-        }));
-        return;
-      }
-      try {
-        await deleteTaskHistoryRemote(user.uid, entryId);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const deleteTaskHistoryEntry = useCallback(async (entryId: string) => {
+    setData((prev) => ({
+      ...prev,
+      taskHistory: (prev.taskHistory || []).filter((h) => h.id !== entryId),
+    }));
+  }, []);
 
-  const adjustWater = useCallback(
-    async (dateKey: string, delta: number) => {
-      const existing = data.waterLogs[dateKey];
+  const adjustWater = useCallback(async (dateKey: string, delta: number) => {
+    setData((prev) => {
+      const existing = prev.waterLogs[dateKey];
       const currentGlasses = existing ? existing.glasses : 0;
-      const goal = existing?.goal ?? data.settings.waterGoal;
+      const goal = existing?.goal ?? prev.settings.waterGoal;
       const nextGlasses = Math.max(0, Math.min(40, currentGlasses + delta));
       const nextLog: WaterLog = { dateKey, glasses: nextGlasses, goal };
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          waterLogs: { ...prev.waterLogs, [dateKey]: nextLog },
-        }));
-        return;
-      }
-      try {
-        await setWaterLogRemote(user.uid, nextLog, Boolean(existing));
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, data.waterLogs, data.settings.waterGoal, handleActionError]
-  );
+      return {
+        ...prev,
+        waterLogs: { ...prev.waterLogs, [dateKey]: nextLog },
+      };
+    });
+  }, []);
 
   const setWaterGoal = useCallback(
     async (goal: number) => {
       const clamped = Math.max(1, Math.min(30, Math.round(goal)));
-      await updateSettings({ waterGoal: clamped });
-      const existing = data.waterLogs[selectedDateKey];
-      if (existing) {
-        const nextLog = { ...existing, goal: clamped };
-        if (!user) {
-          setLocalData((prev) => ({
-            ...prev,
-            waterLogs: { ...prev.waterLogs, [selectedDateKey]: nextLog },
-          }));
-        } else {
-          try {
-            await setWaterLogRemote(user.uid, nextLog, true);
-          } catch (err) {
-            handleActionError(err);
-          }
-        }
-      }
-    },
-    [updateSettings, data.waterLogs, selectedDateKey, user, handleActionError]
-  );
-
-  const saveSleepLog = useCallback(
-    async (log: SleepLog) => {
-      const exists = Boolean(data.sleepLogs[log.dateKey]);
-      if (!user) {
-        setLocalData((prev) => ({
+      setData((prev) => {
+        const existing = prev.waterLogs[selectedDateKey];
+        const waterLogs = existing
+          ? { ...prev.waterLogs, [selectedDateKey]: { ...existing, goal: clamped } }
+          : prev.waterLogs;
+        return {
           ...prev,
-          sleepLogs: { ...prev.sleepLogs, [log.dateKey]: log },
-        }));
-        return;
-      }
-      try {
-        await setSleepLogRemote(user.uid, log, exists);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, data.sleepLogs, handleActionError]
-  );
-
-  const addWorkout = useCallback(
-    async (input: Omit<WorkoutItem, 'id'>) => {
-      if (!user) {
-        const newWorkout: WorkoutItem = {
-          id: `local-wo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          ...input,
+          settings: { ...prev.settings, waterGoal: clamped },
+          waterLogs,
         };
-        setLocalData((prev) => ({ ...prev, workouts: [newWorkout, ...prev.workouts] }));
-        return;
-      }
-      try {
-        await createWorkoutRemote(user.uid, input);
-      } catch (err) {
-        handleActionError(err);
-      }
+      });
     },
-    [user, handleActionError]
+    [selectedDateKey]
   );
 
-  const updateWorkout = useCallback(
-    async (workout: WorkoutItem) => {
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          workouts: prev.workouts.map((w) => (w.id === workout.id ? workout : w)),
-        }));
-        return;
-      }
-      try {
-        await updateWorkoutRemote(user.uid, workout);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const saveSleepLog = useCallback(async (log: SleepLog) => {
+    setData((prev) => ({
+      ...prev,
+      sleepLogs: { ...prev.sleepLogs, [log.dateKey]: log },
+    }));
+  }, []);
 
-  const toggleWorkout = useCallback(
-    async (workoutId: string) => {
-      const target = data.workouts.find((w) => w.id === workoutId);
-      if (!target) return;
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          workouts: prev.workouts.map((w) =>
-            w.id === workoutId ? { ...w, completed: !w.completed } : w
-          ),
-        }));
-        return;
-      }
-      try {
-        await toggleWorkoutRemote(user.uid, workoutId, !target.completed);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, data.workouts, handleActionError]
-  );
+  const addWorkout = useCallback(async (input: Omit<WorkoutItem, 'id'>) => {
+    const newWorkout: WorkoutItem = {
+      id: `wo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ...input,
+    };
+    setData((prev) => ({ ...prev, workouts: [newWorkout, ...prev.workouts] }));
+  }, []);
 
-  const deleteWorkout = useCallback(
-    async (workoutId: string) => {
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          workouts: prev.workouts.filter((w) => w.id !== workoutId),
-        }));
-        return;
-      }
-      try {
-        await deleteWorkoutRemote(user.uid, workoutId);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const updateWorkout = useCallback(async (workout: WorkoutItem) => {
+    setData((prev) => ({
+      ...prev,
+      workouts: prev.workouts.map((w) => (w.id === workout.id ? workout : w)),
+    }));
+  }, []);
 
-  const addCustomActivity = useCallback(
-    async (input: Omit<CustomActivity, 'id'>) => {
-      if (!user) {
-        const next: CustomActivity = {
-          id: `local-ca-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          ...input,
-        };
-        setLocalData((prev) => ({
-          ...prev,
-          customActivities: [next, ...(prev.customActivities || [])],
-        }));
-        return;
-      }
-      try {
-        await createCustomActivityRemote(user.uid, input);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const toggleWorkout = useCallback(async (workoutId: string) => {
+    setData((prev) => ({
+      ...prev,
+      workouts: prev.workouts.map((w) =>
+        w.id === workoutId ? { ...w, completed: !w.completed } : w
+      ),
+    }));
+  }, []);
 
-  const updateCustomActivity = useCallback(
-    async (activity: CustomActivity) => {
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          customActivities: (prev.customActivities || []).map((a) =>
-            a.id === activity.id ? activity : a
-          ),
-        }));
-        return;
-      }
-      try {
-        await updateCustomActivityRemote(user.uid, activity);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const deleteWorkout = useCallback(async (workoutId: string) => {
+    setData((prev) => ({
+      ...prev,
+      workouts: prev.workouts.filter((w) => w.id !== workoutId),
+    }));
+  }, []);
 
-  const deleteCustomActivity = useCallback(
-    async (activityId: string) => {
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          customActivities: (prev.customActivities || []).filter((a) => a.id !== activityId),
-        }));
-        return;
-      }
-      try {
-        await deleteCustomActivityRemote(user.uid, activityId);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const addCustomActivity = useCallback(async (input: Omit<CustomActivity, 'id'>) => {
+    const next: CustomActivity = {
+      id: `ca-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ...input,
+    };
+    setData((prev) => ({
+      ...prev,
+      customActivities: [next, ...(prev.customActivities || [])],
+    }));
+  }, []);
+
+  const updateCustomActivity = useCallback(async (activity: CustomActivity) => {
+    setData((prev) => ({
+      ...prev,
+      customActivities: (prev.customActivities || []).map((a) =>
+        a.id === activity.id ? activity : a
+      ),
+    }));
+  }, []);
+
+  const deleteCustomActivity = useCallback(async (activityId: string) => {
+    setData((prev) => ({
+      ...prev,
+      customActivities: (prev.customActivities || []).filter((a) => a.id !== activityId),
+    }));
+  }, []);
 
   const addTransaction = useCallback(
     async (input: {
@@ -770,44 +416,25 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
       title: string;
       amount: number;
     }) => {
-      if (!user) {
-        const newTx: FinanceTransaction = {
-          id: `local-tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          ...input,
-        };
-        setLocalData((prev) => ({ ...prev, transactions: [newTx, ...prev.transactions] }));
-        return;
-      }
-      try {
-        await createTransactionRemote(user.uid, input);
-      } catch (err) {
-        handleActionError(err);
-      }
+      const newTx: FinanceTransaction = {
+        id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ...input,
+      };
+      setData((prev) => ({ ...prev, transactions: [newTx, ...prev.transactions] }));
     },
-    [user, handleActionError]
+    []
   );
 
-  const deleteTransaction = useCallback(
-    async (txId: string) => {
-      if (!user) {
-        setLocalData((prev) => ({
-          ...prev,
-          transactions: prev.transactions.filter((t) => t.id !== txId),
-        }));
-        return;
-      }
-      try {
-        await deleteTransactionRemote(user.uid, txId);
-      } catch (err) {
-        handleActionError(err);
-      }
-    },
-    [user, handleActionError]
-  );
+  const deleteTransaction = useCallback(async (txId: string) => {
+    setData((prev) => ({
+      ...prev,
+      transactions: prev.transactions.filter((t) => t.id !== txId),
+    }));
+  }, []);
 
   const clearLocalData = useCallback(() => {
     const empty = createEmptyStore();
-    setLocalData(empty);
+    setData(empty);
     try {
       localStorage.removeItem(LOCAL_STORAGE_KEY);
     } catch {
@@ -816,17 +443,11 @@ export function HabitProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value: HabitContextValue = {
-    user,
-    authReady,
     syncError,
-    isSyncing,
-    hasRemoteSettings: remoteSettings !== null,
     data,
     todayKey,
     selectedDateKey,
     setSelectedDateKey,
-    signInWithGoogle,
-    signOutUser,
     dismissError: () => setSyncError(null),
     updateSettings,
     addTask,

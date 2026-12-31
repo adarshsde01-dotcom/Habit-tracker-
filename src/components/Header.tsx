@@ -1,5 +1,4 @@
 import React from 'react';
-import { LogIn, LogOut, Cloud } from 'lucide-react';
 import { AppView } from '../types/habit';
 import { useHabitStore } from '../context/HabitContext';
 import { formatLongDate } from '../utils/dateUtils';
@@ -20,23 +19,13 @@ interface HeaderProps {
 }
 
 export function Header({ activeView, onChangeView }: HeaderProps) {
-  const {
-    user,
-    authReady,
-    selectedDateKey,
-    todayKey,
-    setSelectedDateKey,
-    signInWithGoogle,
-    signOutUser,
-    isSyncing,
-  } = useHabitStore();
-
+  const { selectedDateKey, todayKey, setSelectedDateKey } = useHabitStore();
   const isViewingToday = selectedDateKey === todayKey;
 
   return (
     <header className="w-full pt-8 pb-5 px-4 sm:px-6 lg:px-8">
       <div className="max-w-[1440px] mx-auto">
-        {/* Top utility row: quiet date on left, account sync on right */}
+        {/* Top utility row: quiet date on left */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2.5 text-xs text-[#A99A8D] min-w-0">
             <span className="truncate">{formatLongDate(selectedDateKey)}</span>
@@ -51,39 +40,6 @@ export function Header({ activeView, onChangeView }: HeaderProps) {
                   Return to today
                 </button>
               </>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            {authReady && user ? (
-              <div className="flex items-center gap-3">
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#A99A8D] whitespace-nowrap shrink-0">
-                  <Cloud className="w-3.5 h-3.5 text-[#C69367]" />
-                  {isSyncing ? 'Syncing…' : user.displayName || user.email}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void signOutUser()}
-                  className="btn-espresso inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Sign out
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <span className="hidden sm:inline text-xs text-[#A99A8D] whitespace-nowrap shrink-0">
-                  Local preview
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void signInWithGoogle()}
-                  className="btn-bronze inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  Sync with Google
-                </button>
-              </div>
             )}
           </div>
         </div>
